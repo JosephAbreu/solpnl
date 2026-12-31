@@ -23,7 +23,7 @@ public sealed class ReportService(DaySummaryStore days, SavingsService savings, 
 
         var all = (await days.GetRangeAsync(DateOnly.MinValue, today, ct))
             .Where(HasEnergy)
-            .Select(d => rates.Count == 0 ? d : d with { Saved = SavingsService.Saved(rates, d) })
+            .Select(d => rates.Count == 0 ? d : SavingsService.WithMoney(rates, d))
             .ToList();
         var years = all.Select(d => d.Date.Year).Append(today.Year).Distinct().Order().ToList();
         var currency = rates.Count == 0 ? null : settings.Currency;
@@ -76,7 +76,8 @@ public sealed class ReportService(DaySummaryStore days, SavingsService savings, 
         return previous.Days > 0 ? previous : null;
     }
 
-    private static bool HasEnergy(DaySummary d) => d.SolarKwh is not null || d.LoadKwh is not null || d.GridKwh is not null;
+    private static bool HasEnergy(DaySummary d) => d.SolarKwh is not null || d.LoadKwh is not null || d.GridKwh is not null
+        || d.BatteryChargeKwh is not null;
 
     private static DaySummary? Best(IEnumerable<DaySummary> list) =>
         list.Where(d => d.SolarKwh is > 0).OrderByDescending(d => d.SolarKwh).ThenBy(d => d.Date).FirstOrDefault();
@@ -102,6 +103,10 @@ public sealed class ReportService(DaySummaryStore days, SavingsService savings, 
             Sum(items.Select(d => d.LoadKwh), 2),
             Sum(items.Select(d => d.GridKwh), 2),
             Sum(items.Select(d => d.Saved), 2),
-            selfPowered);
+            selfPowered,
+            Sum(items.Select(d => d.BatteryChargeKwh), 2),
+            Sum(items.Select(d => d.BatteryDischargeKwh), 2),
+            Sum(items.Select(d => d.BatteryGridChargeKwh), 2),
+            Sum(items.Select(d => d.BatteryGridCost), 2));
     }
 }

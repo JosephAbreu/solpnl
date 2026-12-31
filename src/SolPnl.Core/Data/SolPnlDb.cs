@@ -139,6 +139,9 @@ public sealed class SolPnlDb(DbContextOptions<SolPnlDb> options) : DbContext(opt
             e.Property(x => x.SolarWh).HasColumnName("solar_wh");
             e.Property(x => x.LoadWh).HasColumnName("load_wh");
             e.Property(x => x.GridWh).HasColumnName("grid_wh");
+            e.Property(x => x.BatteryChargeWh).HasColumnName("battery_charge_wh");
+            e.Property(x => x.BatteryDischargeWh).HasColumnName("battery_discharge_wh");
+            e.Property(x => x.BatteryGridChargeWh).HasColumnName("battery_grid_charge_wh");
             e.Property(x => x.UpdatedMs).HasColumnName("updated_ms");
         });
 
@@ -299,6 +302,10 @@ public sealed class DaySummaryEntity
     public double? SolarWh { get; set; }
     public double? LoadWh { get; set; }
     public double? GridWh { get; set; }
+    public double? BatteryChargeWh { get; set; }
+    public double? BatteryDischargeWh { get; set; }
+    /// <summary>How much of <see cref="BatteryChargeWh"/> came from the grid.</summary>
+    public double? BatteryGridChargeWh { get; set; }
     public long UpdatedMs { get; set; }
 }
 

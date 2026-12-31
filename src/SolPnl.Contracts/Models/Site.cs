@@ -85,6 +85,8 @@ public sealed record LocationSearchResult(
 /// One local day: sun times, the forecast as it stood before the day began, what actually happened (temperatures
 /// from logged weather, energy from logged device readings).
 /// </summary>
+/// <param name="BatteryGridChargeKwh">How much of <paramref name="BatteryChargeKwh"/> came from the grid.</param>
+/// <param name="BatteryGridCost">What the grid charged for that energy.</param>
 public sealed record DaySummary(
     DateOnly Date,
     DateTimeOffset? Sunrise,
@@ -98,7 +100,11 @@ public sealed record DaySummary(
     double? SolarKwh,
     double? LoadKwh,
     double? GridKwh,
-    double? Saved = null);
+    double? Saved = null,
+    double? BatteryChargeKwh = null,
+    double? BatteryDischargeKwh = null,
+    double? BatteryGridChargeKwh = null,
+    double? BatteryGridCost = null);
 
 public static class InsightKinds
 {

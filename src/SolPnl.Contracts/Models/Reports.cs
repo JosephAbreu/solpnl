@@ -14,6 +14,8 @@ public static class ReportScopes
 /// Energy totals for a day, month or year. Values are null when no day in the period recorded them.
 /// <paramref name="SelfPoweredPercent"/> is solar ÷ load: the share of the home's use that solar covered.
 /// </summary>
+/// <param name="BatteryGridChargeKwh">How much of <paramref name="BatteryChargeKwh"/> came from the grid.</param>
+/// <param name="BatteryGridCost">What the grid charged for that energy.</param>
 public sealed record EnergyPeriod(
     DateOnly Start,
     int Days,
@@ -21,7 +23,11 @@ public sealed record EnergyPeriod(
     double? LoadKwh,
     double? GridKwh,
     double? Saved,
-    double? SelfPoweredPercent);
+    double? SelfPoweredPercent,
+    double? BatteryChargeKwh = null,
+    double? BatteryDischargeKwh = null,
+    double? BatteryGridChargeKwh = null,
+    double? BatteryGridCost = null);
 
 /// <summary>
 /// A report for <paramref name="Scope"/> (<see cref="ReportScopes"/>). <paramref name="Previous"/> is the same
