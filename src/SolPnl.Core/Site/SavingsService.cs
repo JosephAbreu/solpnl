@@ -58,11 +58,19 @@ public sealed class SavingsService(IDbContextFactory<SolPnlDb> dbFactory, DaySum
     public static double? Saved(IReadOnlyList<ElectricityRate> rates, DaySummary day) =>
         day.SolarKwh is { } kwh && PriceOn(rates, day.Date) is { } price ? Math.Round(kwh * price, 2) : null;
 
-    /// <summary>Adds what each day saved (null where there's no solar data or no rate).</summary>
+    /// <summary>What the grid energy that went into the batteries cost; null without battery data or a rate.</summary>
+    public static double? BatteryGridCost(IReadOnlyList<ElectricityRate> rates, DaySummary day) =>
+        day.BatteryGridChargeKwh is { } kwh && PriceOn(rates, day.Date) is { } price ? Math.Round(kwh * price, 2) : null;
+
+    /// <summary>The day with what it saved and what charging the batteries from the grid cost.</summary>
+    public static DaySummary WithMoney(IReadOnlyList<ElectricityRate> rates, DaySummary day) =>
+        day with { Saved = Saved(rates, day), BatteryGridCost = BatteryGridCost(rates, day) };
+
+    /// <summary>Adds what each day saved and paid (null where there's no data or no rate).</summary>
     public async Task<IReadOnlyList<DaySummary>> WithSavingsAsync(IReadOnlyList<DaySummary> list, CancellationToken ct = default)
     {
         var rates = (await GetSettingsAsync(ct)).RateList;
-        return rates.Count == 0 ? list : list.Select(d => d with { Saved = Saved(rates, d) }).ToList();
+        return rates.Count == 0 ? list : list.Select(d => WithMoney(rates, d)).ToList();
     }
 
     public async Task<SavingsSummary> GetSummaryAsync(CancellationToken ct = default)

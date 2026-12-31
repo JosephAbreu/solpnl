@@ -253,7 +253,12 @@ public abstract class StorageTests : IAsyncLifetime
         var day = new DateOnly(2026, 11, 7);
         var solar = new DeviceInfo("fake-a", "Test", "Fake", null, null);
         for (var s = 0; s < 3600; s += 10)
-            await store.SaveAsync(solar, [new Reading("fake-a", Metrics.PvPower, 1000, "W", T0.AddHours(-1).AddSeconds(s))]);
+        {
+            var at = T0.AddHours(-1).AddSeconds(s);
+            // The battery charges at 1,500 W: 1,000 W of solar and 500 W from the grid.
+            await store.SaveAsync(solar, [new Reading("fake-a", Metrics.PvPower, 1000, "W", at),
+                new Reading("fake-a", Metrics.GridPower, 700, "W", at), new Reading("fake-a", Metrics.BatteryPower, 1500, "W", at)]);
+        }
 
         // Weather is fetched twice at the same observation time: logged once.
         weather.Report = FakeWeather.At(T0.AddHours(-1), 18.5);
@@ -283,7 +288,10 @@ public abstract class StorageTests : IAsyncLifetime
         Assert.Equal(21.0, today.ActualHighC);
         Assert.Equal(18.5, today.ActualLowC);
         Assert.InRange(today.SolarKwh!.Value, 0.95, 1.01);
-        Assert.Null(today.GridKwh);
+        Assert.Null(today.LoadKwh);
+        Assert.InRange(today.BatteryChargeKwh!.Value, 1.42, 1.51);
+        Assert.InRange(today.BatteryGridChargeKwh!.Value, 0.47, 0.51);
+        Assert.Equal(0, today.BatteryDischargeKwh);
         Assert.True(today.ClearSkyIrradiationKwhM2 > 4);
 
         var range = await days.GetRangeAsync(day.AddDays(-1), day.AddDays(1));
@@ -481,7 +489,11 @@ public abstract class StorageTests : IAsyncLifetime
         public string Id => "fake-alerts";
         public string DisplayName => "Fake alerts";
         public string Description => "Test";
-        public Task<IReadOnlyList<WeatherAlert>> GetAlertsAsync(SiteLocation location, CancellationToken cancellationToken = default) => Task.FromResult(Alerts);
+        /// <summary>Fail the way HttpClient does when a request takes too long.</summary>
+        public bool TimesOut { get; set; }
+        public Task<IReadOnlyList<WeatherAlert>> GetAlertsAsync(SiteLocation location, CancellationToken cancellationToken = default) =>
+            TimesOut ? throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException())
+                : Task.FromResult(Alerts);
     }
 
     private sealed class FakeWeather : IWeatherProvider
@@ -678,6 +690,72 @@ public abstract class StorageTests : IAsyncLifetime
         var allHours = await store.GetHistoryAsync(Inverter.DeviceId, Metrics.PvPower, T0, T0.AddHours(2), HistoryResolution.Hour);
         Assert.Equal(3, allHours.Points.Count);
         Assert.Equal(new HistoryPoint(T0.AddHours(2), 720, 720, 720), allHours.Points[^1]);
+    }
+
+    [Fact]
+    public async Task Weather_LoggedAfterItsMinuteWasSummarised_IsAdded_WithItsHourAndDay()
+    {
+        await Migrations().MigrateAsync();
+        var store = Store();
+        var weather = new DeviceInfo(SiteDevices.Weather, "Fake", "Weather", null, null);
+        Reading T(double value, DateTimeOffset at) => new(SiteDevices.Weather, WeatherMetrics.Temperature, value, "°C", at);
+        async Task<IReadOnlyList<HistoryPoint>> History(HistoryResolution resolution) =>
+            (await store.GetHistoryAsync(SiteDevices.Weather, WeatherMetrics.Temperature, T0.AddDays(-1), T0.AddDays(1), resolution)).Points;
+
+        // The inverter's readings move summarising along; the weather arrives 10 minutes after its observation.
+        var maintenance = Maintenance();
+        await store.SaveAsync(Inverter, [R(Metrics.PvPower, 1, "W", T0), R(Metrics.PvPower, 1, "W", T0.AddMinutes(130))]);
+        _time.Now = T0.AddMinutes(10);
+        await maintenance.RunOnceAsync();
+        await store.SaveAsync(weather, [T(10, T0)]);
+        _time.Now = T0.AddMinutes(11);
+        await maintenance.RunOnceAsync();
+        Assert.Equal(10, Assert.Single(await History(HistoryResolution.Minute)).Value);
+
+        // Later in the hour, and again once the hour has been summarised: added to the hour, once.
+        await store.SaveAsync(weather, [T(14, T0.AddMinutes(15))]);
+        _time.Now = T0.AddMinutes(125);
+        await maintenance.RunOnceAsync();
+        await store.SaveAsync(weather, [T(18, T0.AddMinutes(30))]);
+        await store.SaveAsync(weather, [T(20, T0.AddMinutes(60))]);
+        await maintenance.RunOnceAsync();
+        await maintenance.RunOnceAsync();
+        await Maintenance().RunOnceAsync(); // after a restart, which looks through everything again
+        Assert.Equal([10, 14, 18, 20], (await History(HistoryResolution.Minute)).Select(p => p.Value));
+        var hours = await History(HistoryResolution.Hour);
+        Assert.Equal([14, 20], hours.Select(p => p.Value));
+        Assert.Equal((10, 18), (hours[0].Min, hours[0].Max));
+
+        // A day that had no temperatures gets them, up to a week back.
+        var settings = new SiteSettingsStore(_factory);
+        await settings.SetLocationAsync(new SiteLocation("Home", 30.27, -97.74, null, "America/Chicago"));
+        await using var registry = Registry(new FakeDevicePluginType());
+        var days = new DaySummaryStore(_factory, _time);
+        var site = new SiteService(settings, new PluginCatalog(_factory, registry, [], [], []), days, store, _time, NullLogger<SiteService>.Instance);
+        var day = new DateOnly(2026, 11, 7);
+        await days.UpdateAsync(day, r => { r.SolarWh = 1000; r.ForecastHigh = 21; });
+        _time.Now = T0.AddDays(5);
+        await site.UpdateDaySummariesAsync();
+        var summary = await days.GetAsync(day);
+        Assert.Equal((20, 10, 1, 21), (summary!.ActualHighC, summary.ActualLowC, summary.SolarKwh, summary.ForecastHighC));
+    }
+
+    [Fact]
+    public async Task WeatherAlerts_ThatTimeOut_DontStopSolPnl()
+    {
+        await Migrations().MigrateAsync();
+        var settings = new SiteSettingsStore(_factory);
+        await settings.SetLocationAsync(new SiteLocation("Home", 30.27, -97.74, null, "America/Chicago"));
+        await using var registry = Registry(new FakeDevicePluginType());
+        var catalog = new PluginCatalog(_factory, registry, [], [new FakeAlerts { TimesOut = true }], []);
+        var site = new SiteService(settings, catalog, new DaySummaryStore(_factory, _time), Store(), _time, NullLogger<SiteService>.Instance);
+
+        await site.RefreshAlertsAsync();
+        Assert.Empty(site.Alerts);
+
+        using var stopping = new CancellationTokenSource();
+        await stopping.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => site.RefreshAlertsAsync(stopping.Token));
     }
 
     [Fact]
@@ -885,6 +963,8 @@ public abstract class StorageTests : IAsyncLifetime
         await Day(2026, 10, 15, 30, 40, 10);
         await Day(2026, 11, 2, 20, 40, 20);
         await Day(2026, 11, 8, 40, 40, 0);
+        await days.UpdateAsync(new DateOnly(2026, 11, 2), r => { r.BatteryChargeWh = 12_000; r.BatteryGridChargeWh = 8_000; r.BatteryDischargeWh = 5_000; });
+        await days.UpdateAsync(new DateOnly(2026, 11, 8), r => { r.BatteryChargeWh = 6_000; r.BatteryGridChargeWh = 0; r.BatteryDischargeWh = 7_000; });
         await days.UpdateAsync(new DateOnly(2026, 11, 5), r => r.ForecastHigh = 20); // weather only: not counted
 
         // Year view: 12 months, the same months a year earlier, the same period last year.
@@ -914,6 +994,12 @@ public abstract class StorageTests : IAsyncLifetime
         Assert.Equal(6.00, month.Total.Saved);
         Assert.Equal(2.00, month.Periods[1].Saved);
         Assert.Equal(1.00, month.Previous!.Saved);
+        Assert.Equal(18, month.Total.BatteryChargeKwh);
+        Assert.Equal(12, month.Total.BatteryDischargeKwh);
+        Assert.Equal(8, month.Total.BatteryGridChargeKwh);
+        Assert.Equal(0.80, month.Total.BatteryGridCost);
+        Assert.Null(month.Periods[2].BatteryChargeKwh);
+        Assert.Null(month.Previous!.BatteryChargeKwh); // no battery then
         Assert.Empty(month.PreviousPeriods);
 
         // All years: one period per year, no comparison.

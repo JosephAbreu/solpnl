@@ -401,7 +401,7 @@ public sealed class NotificationService(
                 await plugin.SendAsync(alert, settings, ct);
                 results.Add(new PluginActionResult(true, $"{plugin.DisplayName}: sent."));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 results.Add(new PluginActionResult(false, $"{plugin.DisplayName}: {ex.GetBaseException().Message}"));
             }
@@ -432,7 +432,7 @@ public sealed class NotificationService(
                 delivered = true;
                 lines.Add($"{plugin.DisplayName}: sent");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 var message = ex.GetBaseException().Message;
                 lines.Add($"{plugin.DisplayName}: failed ({message})");

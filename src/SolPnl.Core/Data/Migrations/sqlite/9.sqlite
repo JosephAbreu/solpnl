@@ -1,0 +1,4 @@
+-- 9: battery energy per day: into it, out of it, and how much of the charging came from the grid
+alter table day_summary add column battery_charge_wh real null;
+alter table day_summary add column battery_discharge_wh real null;
+alter table day_summary add column battery_grid_charge_wh real null;

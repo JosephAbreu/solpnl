@@ -80,7 +80,7 @@ A portal-style UI built with [Fluent UI Blazor](https://www.fluentui-blazor.net)
   inverter's operating state, e.g. "Mains powered", and any fault it reports right now), current values and charts (Overview tab), and every reported metric with a chart
   for any of them (Metrics tab). **Remove** stops polling and forgets the settings; history is kept unless you choose
   to delete it too. Devices with history only can have it deleted.
-- **Reports** – solar, home use, energy from the grid, the share of home use solar covered, and money saved, by
+- **Reports** – solar, home use, energy from the grid, the share of home use solar covered, money saved, and with a battery the energy into and out of it and what charging from the grid cost, by
   year, month or day, each compared with a year earlier; click a year or month to drill in. **Download CSV** saves
   the period's daily figures for a spreadsheet.
 - **Alerts** – what's going on now (offline devices, grid outages, active weather alerts, solar warnings), grid power
@@ -194,6 +194,12 @@ rate changes, add the new price with the date it applies from; earlier days keep
 Savings for each day = that day's solar energy × the price that day. This assumes all solar is used at home (no
 export). The Dashboard shows today, this month, this year and the total; with the system cost entered, also payback
 progress. The Weather page's daily history gets a **Saved** column.
+
+With a battery whose inverter reports its power, **Reports** also shows what charging it from the grid cost: that energy ×
+the price that day. SolPnl works out the grid's share minute by minute: solar runs the home first and charges the battery
+with what's left, and the grid supplies the rest. It counts the energy that reaches the battery, not what the charger loses
+on the way, so the real cost is a little higher. The cost isn't taken off the savings: energy from the battery saves buying it
+later. Days are counted from when SolPnl first recorded battery power.
 
 ## Backups
 SolPnl backs up its database every day (02:30 in your location's time zone by default) and keeps the newest 14,

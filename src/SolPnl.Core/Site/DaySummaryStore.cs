@@ -58,5 +58,8 @@ public sealed class DaySummaryStore(IDbContextFactory<SolPnlDb> dbFactory, TimeP
         e.ActualHigh, e.ActualLow,
         e.SolarWh is { } sw ? Math.Round(sw / 1000, 2) : null,
         e.LoadWh is { } lw ? Math.Round(lw / 1000, 2) : null,
-        e.GridWh is { } gw ? Math.Round(gw / 1000, 2) : null);
+        e.GridWh is { } gw ? Math.Round(gw / 1000, 2) : null,
+        BatteryChargeKwh: e.BatteryChargeWh is { } bc ? Math.Round(bc / 1000, 2) : null,
+        BatteryDischargeKwh: e.BatteryDischargeWh is { } bd ? Math.Round(bd / 1000, 2) : null,
+        BatteryGridChargeKwh: e.BatteryGridChargeWh is { } bg ? Math.Round(bg / 1000, 2) : null);
 }

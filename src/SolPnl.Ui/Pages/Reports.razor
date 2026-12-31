@@ -72,6 +72,16 @@
             {
                 <StatTile Label="Saved" Value="@MetricFormat.Money(r.Total.Saved, currency)" Detail="@Compare(r.Total.Saved, r.Previous?.Saved, money: true)" />
             }
+            @if (HasBattery)
+            {
+                <StatTile Label="Battery charged" Value="@Kwh(r.Total.BatteryChargeKwh)"
+                          Detail="@(r.Total.BatteryGridChargeKwh is { } fromGrid ? $"{Kwh(fromGrid)} from the grid" : null)" />
+                <StatTile Label="Battery used" Value="@Kwh(r.Total.BatteryDischargeKwh)" Detail="@Compare(r.Total.BatteryDischargeKwh, r.Previous?.BatteryDischargeKwh)" />
+                @if (r.Currency is { } costCurrency)
+                {
+                    <StatTile Label="Grid charging cost" Value="@MetricFormat.Money(r.Total.BatteryGridCost, costCurrency)" Detail="Paid for grid energy stored in the battery" />
+                }
+            }
         </div>
         @if (r.Previous is { } prior)
         {
@@ -112,6 +122,16 @@
                             {
                                 <th scope="col" class="num">Saved</th>
                             }
+                            @if (HasBattery)
+                            {
+                                <th scope="col" class="num">Battery charged</th>
+                                <th scope="col" class="num">Charged from grid</th>
+                                @if (r.Currency is not null)
+                                {
+                                    <th scope="col" class="num">Grid charging cost</th>
+                                }
+                                <th scope="col" class="num">Battery used</th>
+                            }
                             @if (HasPreviousPeriods)
                             {
                                 <th scope="col" class="num">Solar a year earlier</th>
@@ -144,6 +164,16 @@
                                 {
                                     <td class="num">@MetricFormat.Money(p.Saved, c)</td>
                                 }
+                                @if (HasBattery)
+                                {
+                                    <td class="num">@Kwh(p.BatteryChargeKwh)</td>
+                                    <td class="num">@Kwh(p.BatteryGridChargeKwh)</td>
+                                    @if (r.Currency is { } rowCurrency)
+                                    {
+                                        <td class="num">@MetricFormat.Money(p.BatteryGridCost, rowCurrency)</td>
+                                    }
+                                    <td class="num">@Kwh(p.BatteryDischargeKwh)</td>
+                                }
                                 @if (HasPreviousPeriods)
                                 {
                                     <td class="num">@Kwh(previous?.SolarKwh)</td>
@@ -162,6 +192,16 @@
                             {
                                 <td class="num">@MetricFormat.Money(r.Total.Saved, totalCurrency)</td>
                             }
+                            @if (HasBattery)
+                            {
+                                <td class="num">@Kwh(r.Total.BatteryChargeKwh)</td>
+                                <td class="num">@Kwh(r.Total.BatteryGridChargeKwh)</td>
+                                @if (r.Currency is { } footCurrency)
+                                {
+                                    <td class="num">@MetricFormat.Money(r.Total.BatteryGridCost, footCurrency)</td>
+                                }
+                                <td class="num">@Kwh(r.Total.BatteryDischargeKwh)</td>
+                            }
                             @if (HasPreviousPeriods)
                             {
                                 <td class="num">@Kwh(r.PreviousPeriods.Sum(p => p?.SolarKwh ?? 0) is var sum and > 0 ? sum : null)</td>
@@ -170,6 +210,10 @@
                     </tfoot>
                 </table>
             </div>
+            @if (HasBattery)
+            {
+                <p class="hint">Solar runs the home first and charges the battery with what's left; the rest of the charging comes from the grid. The cost isn't lost: energy from the battery saves buying it later, apart from what charging and discharging lose.</p>
+            }
             @if (r.Total.Days == 0)
             {
                 <p class="hint">Nothing recorded for this period. Totals build up from your devices' readings, one day at a time.</p>
@@ -187,7 +231,7 @@
 </div>
 
 @code {
-    private enum Metric { Solar, Load, Grid, Saved }
+    private enum Metric { Solar, Load, Grid, Saved, BatteryCharge, BatteryCost }
 
     [SupplyParameterFromQuery(Name = "year")] public string? YearParam { get; set; }
     [SupplyParameterFromQuery(Name = "month")] public int? MonthParam { get; set; }
@@ -197,8 +241,20 @@
     private string? _error;
     private bool _loading;
 
-    private IEnumerable<Metric> Metrics =>
-        _report?.Currency is null ? [Metric.Solar, Metric.Load, Metric.Grid] : [Metric.Solar, Metric.Load, Metric.Grid, Metric.Saved];
+    /// <summary>Whether this period, or the one it's compared with, has battery data.</summary>
+    private bool HasBattery => _report?.Total.BatteryChargeKwh is not null || _report?.Previous?.BatteryChargeKwh is not null;
+
+    private IEnumerable<Metric> Metrics
+    {
+        get
+        {
+            var priced = _report?.Currency is not null;
+            Metric[] energy = [Metric.Solar, Metric.Load, Metric.Grid];
+            return [.. energy, .. priced ? [Metric.Saved] : Array.Empty<Metric>(),
+                .. HasBattery ? [Metric.BatteryCharge] : Array.Empty<Metric>(),
+                .. HasBattery && priced ? [Metric.BatteryCost] : Array.Empty<Metric>()];
+        }
+    }
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
 
@@ -218,7 +274,7 @@
             var (year, month) = Requested();
             _report = await Api.GetEnergyReportAsync(year, month);
             _error = null;
-            if (_metric == Metric.Saved && _report?.Currency is null) _metric = Metric.Solar;
+            if (!Metrics.Contains(_metric)) _metric = Metric.Solar;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
@@ -317,13 +373,15 @@
     private static string Percent(double? percent) => percent is { } v ? $"{v.ToString("0", CultureInfo.CurrentCulture)}%" : "–";
 
     private string FormatMetric(double v) =>
-        _metric == Metric.Saved && _report?.Currency is { } c ? MetricFormat.Money(v, c) : MetricFormat.Format(v, "kWh");
+        _metric is Metric.Saved or Metric.BatteryCost && _report?.Currency is { } c ? MetricFormat.Money(v, c) : MetricFormat.Format(v, "kWh");
 
     private static string Label(Metric m) => m switch
     {
         Metric.Solar => "Solar",
         Metric.Load => "Home use",
         Metric.Grid => "From the grid",
+        Metric.BatteryCharge => "Battery charged",
+        Metric.BatteryCost => "Grid charging cost",
         _ => "Saved",
     };
 
@@ -332,6 +390,8 @@
         Metric.Solar => p.SolarKwh,
         Metric.Load => p.LoadKwh,
         Metric.Grid => p.GridKwh,
+        Metric.BatteryCharge => p.BatteryChargeKwh,
+        Metric.BatteryCost => p.BatteryGridCost,
         _ => p.Saved,
     };
 

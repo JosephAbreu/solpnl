@@ -1,0 +1,5 @@
+-- 9: battery energy per day: into it, out of it, and how much of the charging came from the grid
+alter table day_summary add
+    battery_charge_wh float null,
+    battery_discharge_wh float null,
+    battery_grid_charge_wh float null;

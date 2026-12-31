@@ -1,0 +1,5 @@
+-- 9: battery energy per day: into it, out of it, and how much of the charging came from the grid (MySQL and MariaDB)
+alter table day_summary
+    add column battery_charge_wh double null,
+    add column battery_discharge_wh double null,
+    add column battery_grid_charge_wh double null;
