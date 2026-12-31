@@ -76,7 +76,8 @@ public sealed class SiteService(
             {
                 alerts.AddRange(await provider.GetAlertsAsync(location, ct));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A request that times out is an OperationCanceledException too: only stop for it when SolPnl is stopping.
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning("Weather alerts from {Provider} failed: {Message}", provider.DisplayName, ex.Message);
             }
@@ -100,24 +101,38 @@ public sealed class SiteService(
             var sun = SunCalculator.Calculate(date, location.Latitude, location.Longitude, zone);
             var clearSky = SunCalculator.ClearSkyIrradiation(date, location.Latitude, location.Longitude, zone);
 
-            var temperatures = await store.GetHistoryAsync(SiteDevices.Weather, WeatherMetrics.Temperature, from, to, HistoryResolution.Minute, ct);
-            double? high = temperatures.Points.Count > 0 ? temperatures.Points.Max(p => p.Max ?? p.Value) : null;
-            double? low = temperatures.Points.Count > 0 ? temperatures.Points.Min(p => p.Min ?? p.Value) : null;
+            var (high, low) = await TemperaturesAsync(date, zone, ct);
 
-            var solar = await EnergyWhAsync(deviceIds, Metrics.PvPower, from, to, ct);
-            var load = await EnergyWhAsync(deviceIds, Metrics.LoadPower, from, to, ct);
-            var grid = await EnergyWhAsync(deviceIds, Metrics.GridPower, from, to, ct);
+            var solar = await MinutesAsync(deviceIds, Metrics.PvPower, from, to, ct);
+            var load = await MinutesAsync(deviceIds, Metrics.LoadPower, from, to, ct);
+            var grid = await MinutesAsync(deviceIds, Metrics.GridPower, from, to, ct);
+            var battery = BatteryEnergy.Calculate(await MinutesAsync(deviceIds, Metrics.BatteryPower, from, to, ct), solar, load, grid);
 
             await days.UpdateAsync(date, row =>
             {
                 row.SunriseMs = sun.Sunrise?.ToUnixTimeMilliseconds();
                 row.SunsetMs = sun.Sunset?.ToUnixTimeMilliseconds();
                 row.ClearSkyIrradiation = clearSky;
-                row.ActualHigh = high is { } h ? Math.Round(h, 1) : null;
-                row.ActualLow = low is { } l ? Math.Round(l, 1) : null;
-                row.SolarWh = solar;
-                row.LoadWh = load;
-                row.GridWh = grid;
+                row.ActualHigh = high;
+                row.ActualLow = low;
+                row.SolarWh = EnergyWh(solar);
+                row.LoadWh = EnergyWh(load);
+                row.GridWh = EnergyWh(grid);
+                row.BatteryChargeWh = battery?.ChargeWh;
+                row.BatteryDischargeWh = battery?.DischargeWh;
+                row.BatteryGridChargeWh = battery?.GridChargeWh;
+            }, ct);
+        }
+
+        // Weather that was late to be summarised (see RollupMaintenance) can still complete the days before.
+        for (var date = today.AddDays(-7); date < today.AddDays(-1); date = date.AddDays(1))
+        {
+            var (high, low) = await TemperaturesAsync(date, zone, ct);
+            if (high is null || await days.GetAsync(date, ct) is not { } day || (day.ActualHighC >= high && day.ActualLowC <= low)) continue;
+            await days.UpdateAsync(date, row =>
+            {
+                row.ActualHigh = Math.Max(row.ActualHigh ?? double.MinValue, high.Value);
+                row.ActualLow = Math.Min(row.ActualLow ?? double.MaxValue, low!.Value);
             }, ct);
         }
     }
@@ -178,18 +193,28 @@ public sealed class SiteService(
             await store.SaveAsync(new DeviceInfo(SiteDevices.Weather, source, "Weather", null, null), readings, ct);
     }
 
-    /// <summary>Energy (Wh) of a power metric over [from, to], summed across devices, from per-minute averages.</summary>
-    private async Task<double?> EnergyWhAsync(IReadOnlyList<string> deviceIds, string metric, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    /// <summary>The highest and lowest temperature logged on a local day, to 0.1 °C; null without any.</summary>
+    private async Task<(double? High, double? Low)> TemperaturesAsync(DateOnly date, TimeZoneInfo zone, CancellationToken ct)
     {
-        double? total = null;
-        foreach (var id in deviceIds)
-        {
-            var history = await store.GetHistoryAsync(id, metric, from, to, HistoryResolution.Minute, ct);
-            if (history.Points.Count == 0) continue;
-            total = (total ?? 0) + history.Points.Sum(p => p.Value) / 60.0; // each point is a 1-minute average in W
-        }
-        return total is { } t ? Math.Round(t, 1) : null;
+        var from = SunCalculator.LocalMidnightUtc(date, zone);
+        var to = SunCalculator.LocalMidnightUtc(date.AddDays(1), zone).AddMilliseconds(-1);
+        var points = (await store.GetHistoryAsync(SiteDevices.Weather, WeatherMetrics.Temperature, from, to, HistoryResolution.Minute, ct)).Points;
+        return points.Count == 0 ? (null, null)
+            : (Math.Round(points.Max(p => p.Max ?? p.Value), 1), Math.Round(points.Min(p => p.Min ?? p.Value), 1));
     }
+
+    /// <summary>Every device's 1-minute averages of a metric over [from, to].</summary>
+    private async Task<IReadOnlyList<HistoryPoint>> MinutesAsync(IReadOnlyList<string> deviceIds, string metric, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        var points = new List<HistoryPoint>();
+        foreach (var id in deviceIds)
+            points.AddRange((await store.GetHistoryAsync(id, metric, from, to, HistoryResolution.Minute, ct)).Points);
+        return points;
+    }
+
+    /// <summary>Energy (Wh) of 1-minute averages in W, summed across devices; null without any.</summary>
+    private static double? EnergyWh(IReadOnlyList<HistoryPoint> minutes) =>
+        minutes.Count == 0 ? null : Math.Round(minutes.Sum(p => p.Value) / 60.0, 1);
 
     /// <summary>Change of at least this much in 3 hours counts as rising/falling (barometric tendency).</summary>
     public const double TendencyThresholdHpa = 1.0;

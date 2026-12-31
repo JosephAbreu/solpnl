@@ -87,7 +87,8 @@ public sealed class SiteBackgroundService(
                 _weatherFailures = 0;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // A timed-out request also throws OperationCanceledException; let out of here, it would stop all of SolPnl.
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Network services fail now and then; log the first failure fully, then occasionally.
             var failures = what == "weather" ? ++_weatherFailures : 1;

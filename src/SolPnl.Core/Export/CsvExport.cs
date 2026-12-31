@@ -40,7 +40,9 @@ public static class CsvExport
             "forecast_high_c", "forecast_low_c", "forecast_sunlight_kwh_m2", "clear_sky_sunlight_kwh_m2",
             "actual_high_c", "actual_low_c",
             "solar_kwh", "home_use_kwh", "grid_kwh",
-            currency is null ? "saved" : $"saved ({currency})"));
+            currency is null ? "saved" : $"saved ({currency})",
+            "battery_charge_kwh", "battery_discharge_kwh", "battery_charge_from_grid_kwh",
+            currency is null ? "battery_grid_charge_cost" : $"battery_grid_charge_cost ({currency})"));
         foreach (var d in days)
         {
             await writer.WriteLineAsync(Row(
@@ -48,7 +50,8 @@ public static class CsvExport
                 LocalTime(d.Sunrise, zone, "HH:mm"), LocalTime(d.Sunset, zone, "HH:mm"),
                 Number(d.ForecastHighC), Number(d.ForecastLowC), Number(d.ForecastIrradiationKwhM2), Number(d.ClearSkyIrradiationKwhM2),
                 Number(d.ActualHighC), Number(d.ActualLowC),
-                Number(d.SolarKwh), Number(d.LoadKwh), Number(d.GridKwh), Number(d.Saved)));
+                Number(d.SolarKwh), Number(d.LoadKwh), Number(d.GridKwh), Number(d.Saved),
+                Number(d.BatteryChargeKwh), Number(d.BatteryDischargeKwh), Number(d.BatteryGridChargeKwh), Number(d.BatteryGridCost)));
         }
     }
 
