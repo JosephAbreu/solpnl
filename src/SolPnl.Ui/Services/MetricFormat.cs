@@ -155,6 +155,13 @@ public static class MetricFormat
     public static string State(DeviceOperatingState state) =>
         state.Description is null ? $"State {state.Value}" : $"{state.Description} ({state.Value})";
 
+    /// <summary>Below this many watts a battery counts as idle: inverters read a little current even at rest.</summary>
+    public const double BatteryIdleWatts = 50;
+
+    /// <summary>What a battery is doing, from its power (+ charging / - discharging).</summary>
+    public static string BatteryActivity(double watts) =>
+        Math.Abs(watts) < BatteryIdleWatts ? "Idle" : watts > 0 ? "Charging" : "Discharging";
+
     public static string Ago(DateTimeOffset timestamp, DateTimeOffset now)
     {
         var age = now - timestamp;

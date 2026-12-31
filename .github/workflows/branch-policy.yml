@@ -1,0 +1,22 @@
+# Releases are made from main, and work happens on develop: a pull request into main must come from develop. The rules on
+# main ask for a pull request, but not for where it comes from; this check fails one that comes from anywhere else.
+name: Branch policy
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  from-develop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull requests into main come from develop
+        env:
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD" != develop ]; then
+            echo "::error::Pull requests into main come from develop, where work happens; releases are made from main. Point this one at develop."
+            exit 1
+          fi

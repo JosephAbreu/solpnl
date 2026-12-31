@@ -97,6 +97,16 @@
                         }
                         <StatTile Label="Grid voltage" Value="@PhasePair(Metrics.GridVoltage)" />
                         <StatTile Label="Inverter temperature" Value="@Value(Metrics.InverterTemperature)" />
+                        @if (Has(Metrics.BatterySoc))
+                        {
+                            <StatTile Label="Battery charge" Value="@Value(Metrics.BatterySoc)"
+                                      Detail="@(Has(Metrics.BatteryVoltage) ? Value(Metrics.BatteryVoltage) : null)" />
+                        }
+                        @if (_latest.TryGetValue(Metrics.BatteryPower, out var battery))
+                        {
+                            <StatTile Label="Battery power" Value="@MetricFormat.Format(Math.Abs(battery.Value), battery.Unit)"
+                                      Detail="@MetricFormat.BatteryActivity(battery.Value)" />
+                        }
                     </div>
 
                     <TimeRangeBar Value="_range" ValueChanged="SetRange" />
@@ -106,6 +116,16 @@
                                          Series="@([new(Metrics.PvPower, "Solar", SeriesColors.Slot2), new(Metrics.LoadPower, "Load", SeriesColors.Slot1), new(Metrics.GridPower, "Grid", SeriesColors.Slot3)])" />
                         <MetricChartCard Title="@($"Solar by PV {PvInputName}")" DeviceId="@DeviceId" Range="_range" RefreshKey="_chartRefresh"
                                          Series="@([new(Metrics.ForString(Metrics.PvPower, 1), MetricFormat.PvInput(PvInputName, 1), SeriesColors.Slot1), new(Metrics.ForString(Metrics.PvPower, 2), MetricFormat.PvInput(PvInputName, 2), SeriesColors.Slot2)])" />
+                        @if (Has(Metrics.BatteryPower))
+                        {
+                            <MetricChartCard Title="Battery power (+ charging, − discharging)" DeviceId="@DeviceId" Range="_range" RefreshKey="_chartRefresh"
+                                             Series="@([new(Metrics.BatteryPower, "Battery power", SeriesColors.Slot1)])" />
+                        }
+                        @if (Has(Metrics.BatterySoc))
+                        {
+                            <MetricChartCard Title="Battery charge" DeviceId="@DeviceId" Range="_range" RefreshKey="_chartRefresh"
+                                             Series="@([new(Metrics.BatterySoc, "Battery charge", SeriesColors.Slot2)])" />
+                        }
                         <MetricChartCard Title="Grid voltage" DeviceId="@DeviceId" Range="_range" RefreshKey="_chartRefresh" ZeroBaseline="false"
                                          Series="@([new(Metrics.ForPhase(Metrics.GridVoltage, 1), "L1", SeriesColors.Slot1), new(Metrics.ForPhase(Metrics.GridVoltage, 2), "L2", SeriesColors.Slot2)])" />
                         <MetricChartCard Title="Inverter temperature" DeviceId="@DeviceId" Range="_range" RefreshKey="_chartRefresh" ZeroBaseline="false"
