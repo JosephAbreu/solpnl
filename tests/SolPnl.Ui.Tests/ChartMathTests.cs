@@ -182,4 +182,12 @@ public class ElevationUnitTests
             MetricFormat.TemperatureUnit = previousUnit;
         }
     }
+
+    [Theory]
+    [InlineData(3159, "Charging")]
+    [InlineData(-6940, "Discharging")]
+    [InlineData(-35, "Idle")]
+    [InlineData(0, "Idle")]
+    public void BatteryActivity_FollowsTheSign(double watts, string expected) =>
+        Assert.Equal(expected, MetricFormat.BatteryActivity(watts));
 }

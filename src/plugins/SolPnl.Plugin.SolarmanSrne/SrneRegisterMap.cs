@@ -6,8 +6,7 @@ namespace SolPnl.Plugin.SolarmanSrne;
 /// <summary>
 /// Register map and decoder for SRNE-family split-phase inverters (e.g. Sungoldpower SPH10048P).
 /// Verified 2026-11-07 against a live unit in no-battery mode: decoded PV and load values matched the
-/// inverter's own display. Entries marked "unverified" follow the SRNE layout but haven't been checked
-/// against a live value (e.g. battery registers, which read 0 without a battery).
+/// inverter's own display. The battery registers were checked on the same unit on 2026-12-30, after batteries were added.
 /// </summary>
 public static class SrneRegisterMap
 {
@@ -28,13 +27,16 @@ public static class SrneRegisterMap
     public const string StateMetric = "vendor.srne.state";
     public const string DcBusVoltageMetric = "vendor.srne.dc_bus_voltage";
 
-    private sealed record Register(ushort Address, string Metric, double Scale, string Unit, bool Signed = false);
+    private sealed record Register(ushort Address, string Metric, double Scale, string Unit, bool Signed = false, bool Negate = false);
 
     private static readonly Register[] Battery =
     [
-        new(0x0100, BatterySoc, 1, "%"),            // unverified
-        new(0x0101, BatteryVoltage, 0.1, "V"),      // unverified
-        new(0x0102, BatteryCurrent, 0.1, "A", Signed: true), // unverified, including sign convention
+        // From the battery's BMS if the inverter is set to its protocol. With the wrong protocol it read 100 % whatever the real charge was.
+        new(0x0100, BatterySoc, 1, "%"),
+        new(0x0101, BatteryVoltage, 0.1, "V"),
+        // SRNE counts discharging as positive, SolPnl charging. Verified 2026-12-30 by the energy balance: volts x amps
+        // matched load - solar - grid within 7 % both while discharging (4.3 kW) and while charging from the grid (3.1 kW).
+        new(0x0102, BatteryCurrent, 0.1, "A", Signed: true, Negate: true),
     ];
 
     private static readonly Register[] Common =
@@ -106,7 +108,8 @@ public static class SrneRegisterMap
             foreach (var r in map)
             {
                 if (!registers.TryGetValue(r.Address, out var raw)) continue;
-                Add(r.Metric, (r.Signed ? (short)raw : raw) * r.Scale, r.Unit);
+                int value = r.Signed ? (short)raw : raw;
+                Add(r.Metric, (r.Negate ? -value : value) * r.Scale, r.Unit);
             }
         }
 
@@ -116,6 +119,9 @@ public static class SrneRegisterMap
             AddRegisters(Battery);
 
         // Derived totals
+        if (values.TryGetValue(BatteryVoltage, out var batteryVolts) && values.TryGetValue(BatteryCurrent, out var batteryAmps))
+            Add(BatteryPower, Math.Round(batteryVolts * batteryAmps), "W");
+
         if (values.TryGetValue(ForString(PvPower, 1), out var pv1) && values.TryGetValue(ForString(PvPower, 2), out var pv2))
             Add(PvPower, pv1 + pv2, "W");
 

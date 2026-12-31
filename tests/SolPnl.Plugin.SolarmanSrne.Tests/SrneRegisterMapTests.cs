@@ -153,12 +153,27 @@ public class SrneRegisterMapTests
         var registers = Captured();
         registers[0x0100] = 87;           // 87 %
         registers[0x0101] = 532;          // 53.2 V
-        registers[0x0102] = 0xFF9C;       // -10.0 A
+        registers[0x0102] = 0xFF9C;       // -10.0 A: charging, which SRNE counts as negative
 
         var readings = DecodeCaptured(registers);
         Assert.Equal(87, readings[Metrics.BatterySoc].Value);
         Assert.Equal(53.2, readings[Metrics.BatteryVoltage].Value, precision: 3);
-        Assert.Equal(-10.0, readings[Metrics.BatteryCurrent].Value, precision: 3);
+        Assert.Equal(10.0, readings[Metrics.BatteryCurrent].Value, precision: 3);
+        Assert.Equal(532, readings[Metrics.BatteryPower].Value);
+    }
+
+    [Fact]
+    public void Decode_BatteryDischarging_IsNegative()
+    {
+        // As read live on 2026-12-30 with the house running from the battery.
+        var registers = Captured();
+        registers[0x0100] = 100;
+        registers[0x0101] = 486;          // 48.6 V
+        registers[0x0102] = 1428;         // 142.8 A
+
+        var readings = DecodeCaptured(registers);
+        Assert.Equal(-142.8, readings[Metrics.BatteryCurrent].Value, precision: 3);
+        Assert.Equal(-6940, readings[Metrics.BatteryPower].Value);
     }
 
     [Fact]
