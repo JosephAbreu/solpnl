@@ -15,7 +15,7 @@ values (most often a reading's sign, e.g. exporting shown as importing) until so
 
 | Equipment | Connects through | Status | Notes |
 |---|---|---|---|
-| SRNE-family split-phase hybrids (e.g. Sungoldpower SPH10048P) | Solarman WiFi stick logger | ✅ Tested | Checked on a SPH10048P without a battery. Battery readings not yet tested |
+| SRNE-family split-phase hybrids (e.g. Sungoldpower SPH10048P) | Solarman WiFi stick logger | ✅ Tested | Checked on a SPH10048P, with and without a battery. The battery's charge (%) is only right if the inverter's BMS protocol setting matches the battery; with the wrong one it read 100% whatever the real charge was |
 | Deye / Sunsynk single and US split-phase hybrids (SUN-…-SG0xLP1) | Solarman WiFi stick logger | ⬜ Not yet tested | Grid and battery signs unconfirmed. Three-phase models not supported |
 | SunSpec inverters (Fronius, SMA, SolarEdge, KACO, …) and SunSpec meters | Modbus TCP (turn it on in the inverter) | ⬜ Not yet tested | Meter direction is a setting, since vendors differ |
 | Fronius (Symo, Primo, Galvo, Eco, GEN24, Tauro) with Smart Meter and battery | Fronius Solar API (on by default) | ⬜ Not yet tested | Battery sign unconfirmed |

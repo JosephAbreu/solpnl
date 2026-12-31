@@ -60,6 +60,11 @@
                     <StatTile Label="Battery charge" Value="@Value(Metrics.BatterySoc)"
                               Detail="@(Has(Metrics.BatteryVoltage) ? Value(Metrics.BatteryVoltage) : null)" />
                 }
+                @if (_latest.TryGetValue(Metrics.BatteryPower, out var battery))
+                {
+                    <StatTile Label="Battery power" Value="@MetricFormat.Format(Math.Abs(battery.Value), battery.Unit)"
+                              Detail="@MetricFormat.BatteryActivity(battery.Value)" />
+                }
             </div>
         </section>
 
@@ -70,6 +75,16 @@
                              Series="@PowerSeries" />
             <MetricChartCard Title="@($"Solar by PV {PvInputName}")" DeviceId="@_device.DeviceId" Range="_range" RefreshKey="_chartRefresh"
                              Series="@StringSeries" />
+            @if (Has(Metrics.BatteryPower))
+            {
+                <MetricChartCard Title="Battery power (+ charging, − discharging)" DeviceId="@_device.DeviceId" Range="_range" RefreshKey="_chartRefresh"
+                                 Series="@([new(Metrics.BatteryPower, "Battery power", SeriesColors.Slot1)])" />
+            }
+            @if (Has(Metrics.BatterySoc))
+            {
+                <MetricChartCard Title="Battery charge" DeviceId="@_device.DeviceId" Range="_range" RefreshKey="_chartRefresh"
+                                 Series="@([new(Metrics.BatterySoc, "Battery charge", SeriesColors.Slot2)])" />
+            }
         </div>
 
         <p class="device-link">

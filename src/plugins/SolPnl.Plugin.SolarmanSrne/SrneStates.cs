@@ -6,8 +6,9 @@ namespace SolPnl.Plugin.SolarmanSrne;
 /// </summary>
 /// <remarks>
 /// A Sungoldpower SPH10048P in no-battery mode reads 2 ("Initialization") all day and night, while solar and the grid
-/// both power the house, so on that model 2 doesn't mean the inverter is still starting up. The other values haven't
-/// been seen on a live unit yet.
+/// both power the house, so on that model 2 doesn't mean the inverter is still starting up. With a battery it still reads 2
+/// while on the grid, and 3 ("Soft start") the whole time it runs the house from the battery. The other values haven't been
+/// seen on a live unit yet.
 /// </remarks>
 public static class SrneStates
 {
